@@ -1,0 +1,101 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+@import url('https://fonts.googleapis.com/css2?family=Young+Serif&family=Figtree:wght@400;600&display=swap');
+:root{color-scheme:light dark;--bg:light-dark(#eef3f8,#101a2b);--card:light-dark(#fff,#1a2740);--ink:light-dark(#17233a,#eef3f8);--a:#f2b134}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,sans-serif}
+main,header{max-width:960px;margin:auto;padding:16px}h1,h2{font-family:'Young Serif',serif;font-weight:400}
+h1{font-size:2.2rem;margin:8px 0;border-bottom:6px solid var(--a);display:inline-block}
+input,textarea,select,button{font:inherit;padding:10px;border-radius:8px;border:1px solid #8896ad;background:var(--card);color:var(--ink);max-width:100%;box-sizing:border-box}
+button{cursor:pointer;font-weight:600}button.go,button.on{background:var(--a);color:#17233a}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}
+figure{margin:0;background:var(--card);padding:10px;border-radius:4px}figure img,figure video{width:100%;height:260px;object-fit:cover}
+figure input,figure textarea{width:100%;margin-top:6px}
+dialog{border:0;background:#000d;color:#fff;max-width:96vw;text-align:center}dialog img{max-width:90vw;max-height:70vh}
+[hidden]{display:none!important}
+#msg{max-width:960px;margin:12px auto;padding:12px;background:#b3261e;color:#fff}
+</style><title>House of Memories admin</title>
+<body data-page="admin"><p id="boot" style="padding:12px;background:#f2b134;color:#17233a">If this message stays, the page is not running. Open your github.io website link in Chrome, not the downloaded file or the github.com file list.</p><header><h1>Memories admin</h1></header>
+<main><form onsubmit="return false" id="gate" class="row"><input id="pw" type="password" placeholder="Admin password" required><button class="go">Sign in</button></form>
+<div id="app" hidden>
+<button id="out">Sign out</button><h2>Tabs</h2><div class="row"><select id="sec"></select><button id="newS">New tab</button><button id="renS">Rename</button><button id="delS">Delete tab</button></div>
+<h2>Add to this tab</h2><form onsubmit="return false" id="add" class="row"><select id="kind"><option>photo<option>video<option>file<option>certificate<option>link</select>
+<input id="files" type="file" multiple><input id="url" type="url" placeholder="https://link" hidden><input id="person" placeholder="Name"><textarea id="note" placeholder="Something about it"></textarea><input id="taken" type="date"><button class="go" id="save">Add</button></form>
+<h2>Background song</h2><div class="row"><audio id="song" controls></audio><input id="mp3" type="file" accept="audio/*"><button id="noSong">Remove song</button></div>
+<h2>Passwords</h2><form onsubmit="return false" id="pwf" class="row"><select id="who"><option value="viewer">Friends (main website)<option value="admin">Admin (this dashboard)</select><input id="np" type="password" placeholder="New password" minlength="8" required><input id="np2" type="password" placeholder="Type it again" required><button class="go">Change password</button></form>
+<h2>In this tab</h2><div id="grid"></div></div></main>
+<p id="msg" role="alert" hidden></p>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script>
+if(!window.supabase)document.querySelector("#boot").textContent="Could not load. Check your internet and refresh.";
+</script>
+<script>
+document.querySelector('#boot').hidden=true;
+function say(t){const m=document.querySelector('#msg');m.textContent='Something went wrong: '+t;m.hidden=false}
+addEventListener('error',e=>say(e.message));addEventListener('unhandledrejection',e=>say(e.reason?.message||e.reason));
+const db=supabase.createClient('https://qxfzzlyhkuvrzqwnxtdy.supabase.co','sb_publishable_LXOhe9C2jZDPg7Bfb5pAFQ_SI2bgFXW',{auth:{storageKey:'hom'}});
+const $=s=>document.querySelector(s);
+const el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k.filter(Boolean));return e};
+const ok=r=>{if(r.error){alert(r.error.message);throw r.error}return r.data};
+async function load(){
+ const s=ok(await db.from('hom_sections').select().order('created_at'));
+ const i=ok(await db.from('hom_items').select().order('taken',{ascending:false,nullsFirst:false}).order('created_at'));
+ const c=ok(await db.from('hom_settings').select().single());
+ const paths=i.map(x=>x.path).concat(c.song_path).filter(Boolean),u={};
+ if(paths.length)ok(await db.storage.from('hom').createSignedUrls(paths,86400)).forEach(x=>u[x.path]=x.signedUrl);
+ return{s,i,c,u}}
+
+if(document.body.dataset.page==='admin'){
+let d,tab;
+const store=()=>db.storage.from('hom');
+async function put(f,dir){const p=dir+'/'+crypto.randomUUID()+'/'+f.name.replace(/[^\w.-]/g,'_');ok(await store().upload(p,f));return p}
+const rm=async p=>p.length&&ok(await store().remove(p));
+function card(x){const src=d.u[x.path];
+ const m=x.kind==='video'?el('video',{src,controls:true}):/\.(jpe?g|png|webp|gif)$/i.test(x.path||'')?el('img',{src}):el('p',{textContent:x.url||x.path.split('/').pop()});
+ const p=el('input',{value:x.person,placeholder:'Name'}),t=el('textarea',{value:x.note,placeholder:'Something about it'});
+ return el('figure',{},m,p,t,el('div',{className:'row'},el('button',{textContent:'Save',className:'go',onclick:async()=>{ok(await db.from('hom_items').update({person:p.value,note:t.value}).eq('id',x.id));refresh()}}),
+ el('button',{textContent:'Remove',onclick:async()=>{if(!confirm('Remove this?'))return;ok(await db.from('hom_items').delete().eq('id',x.id));await rm([x.path].filter(Boolean));refresh()}})))}
+function draw(){$('#sec').replaceChildren(...d.s.map(s=>el('option',{value:s.id,textContent:s.name,selected:s.id===tab})));
+ $('#grid').replaceChildren(...d.i.filter(x=>x.section_id===tab).map(card));
+ d.c.song_path?$('#song').src=d.u[d.c.song_path]:$('#song').removeAttribute('src')}
+async function refresh(){d=await load();if(!d.s.some(s=>s.id===tab))tab=d.s[0]?.id;draw()}
+const start=()=>{$('#gate').hidden=true;$('#app').hidden=false;refresh()};
+$('#gate').onsubmit=async e=>{e.preventDefault();ok(await db.auth.signInWithPassword({email:'admin@houseofmemories.app',password:$('#pw').value}));start()};
+$('#sec').onchange=e=>{tab=e.target.value;draw()};
+$('#newS').onclick=async()=>{const name=prompt('Tab name');if(!name)return;tab=ok(await db.from('hom_sections').insert({name}).select().single()).id;refresh()};
+$('#renS').onclick=async()=>{const name=prompt('New name');if(!name)return;ok(await db.from('hom_sections').update({name}).eq('id',tab));refresh()};
+$('#delS').onclick=async()=>{if(!confirm('Delete this tab and everything in it?'))return;const p=d.i.filter(x=>x.section_id===tab&&x.path).map(x=>x.path);ok(await db.from('hom_sections').delete().eq('id',tab));await rm(p);refresh()};
+$('#kind').onchange=e=>{const l=e.target.value==='link';$('#url').hidden=!l;$('#files').hidden=l};
+$('#add').onsubmit=async e=>{e.preventDefault();const kind=$('#kind').value,link=kind==='link',list=link?[null]:[...$('#files').files];
+ if(!tab||!list.length||(link&&!/^https?:\/\//i.test($('#url').value)))return alert('Choose a file, or enter a full link.');
+ $('#save').disabled=true;$('#save').textContent='Adding…';
+ try{for(const f of list){const path=f?await put(f,'items'):null;ok(await db.from('hom_items').insert({section_id:tab,kind,path,url:link?$('#url').value:null,person:$('#person').value,note:$('#note').value,taken:$('#taken').value||null}))}$('#add').reset();$('#kind').onchange({target:$('#kind')})}
+ finally{$('#save').disabled=false;$('#save').textContent='Add';refresh()}};
+async function setSong(p){const old=d.c.song_path;ok(await db.from('hom_settings').update({song_path:p}).eq('id',1));if(old)await rm([old]);refresh()}
+$('#mp3').onchange=async e=>{const f=e.target.files[0];if(f){await setSong(await put(f,'songs'));alert('Song saved');e.target.value=''}};
+$('#noSong').onclick=()=>confirm('Remove the song?')&&setSong(null);
+$('#pwf').onsubmit=async e=>{e.preventDefault();const p=$('#np').value;if(p!==$('#np2').value)return alert('The two passwords do not match.');
+ok(await($('#who').value==='admin'?db.auth.updateUser({password:p}):db.rpc('hom_set_viewer_password',{new_password:p})));$('#pwf').reset();alert('Password changed')};
+db.auth.getSession().then(r=>r.data.session?.user.email.startsWith('admin@')&&start());
+$('#out').onclick=async()=>{await db.auth.signOut();location.reload()};
+}else{
+let d,tab,pics=[],n=0,timer;
+async function dl(x){const r=ok(await db.storage.from('hom').createSignedUrl(x.path,60,{download:x.path.split('/').pop()}));location.href=r.signedUrl}
+function open_(k){n=(k+pics.length)%pics.length;const x=pics[n];$('#big').src=d.u[x.path];$('#cap').textContent=[x.person,x.note].filter(Boolean).join(': ');$('#view').open||$('#view').showModal()}
+function card(x){const src=d.u[x.path];let m;
+ if(x.kind==='photo'||(x.kind==='certificate'&&/\.(jpe?g|png|webp|gif)$/i.test(x.path))){const k=pics.push(x)-1;m=el('img',{src,alt:x.person||'Memory',loading:'lazy',onclick:()=>open_(k)})}
+ else if(x.kind==='video')m=el('video',{src,controls:true,preload:'metadata'});
+ const acts=x.kind==='link'?[el('button',{textContent:'Open',onclick:()=>window.open(x.url,'_blank','noopener')}),el('button',{textContent:'Copy link',onclick:e=>{navigator.clipboard.writeText(x.url);e.target.textContent='Copied'}})]:[el('button',{textContent:'Download',onclick:()=>dl(x)})];
+ return el('figure',{},m,el('h2',{textContent:x.person||''}),el('p',{textContent:x.note||''}),x.taken&&el('small',{textContent:x.taken}),el('div',{className:'row'},...acts))}
+function draw(){const q=$('#q').value.toLowerCase();pics=[];
+ $('#tabs').replaceChildren(...d.s.map(s=>el('button',{textContent:s.name,className:s.id===tab?'on':'',onclick:()=>{tab=s.id;draw()}})));
+ const list=d.i.filter(x=>q?(x.person+' '+x.note).toLowerCase().includes(q):x.section_id===tab);
+ $('#grid').replaceChildren(...(list.length?list.map(card):[el('p',{textContent:'Nothing here yet.'})]))}
+async function start(){d=await load();tab=d.s[0]?.id;$('#gate').hidden=true;$('#wait').hidden=true;$('#app').hidden=false;
+ if(d.c.song_path){$('#song').src=d.u[d.c.song_path];$('#music').hidden=false}draw()}
+$('#gate').onsubmit=async e=>{e.preventDefault();ok(await db.auth.signInWithPassword({email:'viewer@houseofmemories.app',password:$('#pw').value}));await start();$('#song').src&&$('#music').click()};
+$('#music').onclick=()=>{const a=$('#song');if(a.paused){a.play();$('#music').textContent='Pause music'}else{a.pause();$('#music').textContent='Play music'}};
+$('#q').oninput=draw;$('#prev').onclick=()=>open_(n-1);$('#next').onclick=()=>open_(n+1);$('#shut').onclick=()=>$('#view').close();
+$('#view').onclose=()=>clearInterval(timer);
+$('#show').onclick=()=>{if(!pics.length)return;open_(0);timer=setInterval(()=>open_(n+1),4000)};
+db.rpc('hom_open').then(async r=>{if(r.error)return say(r.error.message);const s=await db.auth.getSession();if(r.data||s.data.session){await start()}else{$('#gate').hidden=false;$('#wait').hidden=true}});
+}
+</script>
